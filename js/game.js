@@ -196,10 +196,6 @@ const WEAPONS = {
   spear: { id: 'spear', label: 'SPEAR', noun: 'spear', hit: 'spear hit', icon: 'spear' },
   unarmed: { id: 'unarmed', label: 'UNARMED', noun: 'unarmed', hit: 'unarmed strike', icon: 'fist' }
 };
-function weaponForSlot(slot) {
-  const cls = CLASSES[((slot | 0) % CLASSES.length + CLASSES.length) % CLASSES.length] || CLASSES[0];
-  return WEAPONS[cls.weapon] || WEAPONS.unarmed;
-}
 function weaponIconSvg(kind) {
   if (kind === 'spear') return '<svg class="boon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 14.4 10.6 6" stroke="#b98a4e" stroke-width="1.7" stroke-linecap="square"/><path d="M10.2 6.4 13.4 1.4 14.6 2.6 9.6 7.8Z" fill="#e9e4d4"/><path d="M13.4 1.4 14.6 2.6 12.4 4.2 11 3Z" fill="#ffffff"/><path d="M8.2 8.2 10.8 10.8 9.6 11.6 7.2 9Z" fill="#a5271d"/><path d="M1.4 15.2 2.6 14 3.4 14.8 2.2 16Z" fill="#e0a84a"/></svg>';
   if (kind === 'fist') return '<svg class="boon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.4 3.2 11 2l.5 2.2-5.6 1.2Z" fill="#8a8f96"/><path d="M3 5.2h9.4V7H3Z" fill="#d9a273"/><path d="M3 7h10v4.6a1.4 1.4 0 0 1-1.4 1.4H4.4A1.4 1.4 0 0 1 3 11.6Z" fill="#c98f63"/><path d="M6 8v-1.2h1.2V8ZM8 8v-1.2h1.2V8ZM10 8v-1.2h1.2V8Z" fill="#e6b689"/><path d="M3 11.6h10v1H3Z" fill="#8a5a38"/></svg>';
@@ -417,8 +413,7 @@ function cleanPlayerName(raw) {
 }
 function defaultPlayerName(slot, classId) {
   if (classId && CLASS_BY_ID[classId]) return CLASS_BY_ID[classId].name;
-  const cls = CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length];
-  return cls ? cls.name : PALETTES[0].name;
+  return CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length].name;
 }
 function defaultSave() {
   return { cycle: 1, upgrades: [], highestBoss: 0, bestScore: 0, name: '', class: 'bjorn' };
@@ -444,6 +439,16 @@ function writeSave() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* private mode */ }
 }
 const save = loadSave();
+// Quitting a run or dying ends the saga: cycle, boons and boss progress reset.
+// The chosen name, class and all-time best score stay.
+function resetSagaProgress() {
+  save.cycle = 1;
+  save.upgrades = [];
+  save.highestBoss = 0;
+  writeSave();
+  game.cycle = 1;
+  hudCache.boss = -1; hudCache.trial = ''; hudCache.boons = ''; hudCache.cycle = ''; hudCache.boonHint = '';
+}
 
 const game = {
   state: 'menu',
@@ -619,8 +624,8 @@ function inGroundCircle(px, py, x, y, r, margin) {
    FACTORIES
    ------------------------------------------------------------ */
 function createPlayer(netId, slot, isLocal, classId) {
-  const fallback = CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length] || CLASSES[0];
-  const cls = classId && CLASS_BY_ID[classId] ? CLASS_BY_ID[classId] : fallback;
+  const fallback = CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length];
+  const cls = (classId && CLASS_BY_ID[classId]) || fallback;
   const pal = PALETTES[cls.palette] || PALETTES[0];
   const wp = WEAPONS[cls.weapon] || WEAPONS.unarmed;
   const ownName = isLocal ? (save.name || cls.name) : cls.name;
@@ -643,7 +648,11 @@ function createPlayer(netId, slot, isLocal, classId) {
 const BOSS_HP_TUNE = 1.55;
 const BOSS_DMG_TUNE = 1.15;
 const BOSS_SPEED_TUNE = 1.12;
-function bossBaseHp(def, cyc, scale) { return Math.round(def.hp * BOSS_HP_TUNE * cycleHpMul(cyc) * scale.hpMul); }
+// Attack rate ceiling: the minimum time between two boss attack starts.
+// It applies in every phase, cycle and boon level. Health, damage and
+// projectile scaling are not capped.
+const BOSS_ATTACK_MIN_GAP = 1.5;
+function bossBaseHp(defHp, cyc, scale) { return Math.round(defHp * BOSS_HP_TUNE * cycleHpMul(cyc) * scale.hpMul); }
 function bossDmgMul(index, cyc, scale) { return BOSS_DMG_TUNE * (1 + .075 * index) * cycleDmgMul(cyc) * scale.dmgMul; }
 function bossSpeedMul(index, cyc, scale) { return (1 + .045 * index) * cycleSpeedMul(cyc) * scale.speedMul * BOSS_SPEED_TUNE; }
 function bossCastMul(cyc, scale) { return 1 / Math.min(1.9, 1.3 * cycleSpeedMul(cyc) * scale.speedMul); }
@@ -655,7 +664,7 @@ function makeBoss(index, partySize, cycle, partyPlayers) {
   const cyc = Math.max(1, cycle || 1);
   // Boons are counted again here, right before the fight starts.
   const scale = boonScaleFor(partyPlayers || players || []);
-  const baseHp = bossBaseHp(def, cyc, scale);
+  const baseHp = bossBaseHp(def.hp, cyc, scale);
   const maxHp = scaledBossHp(baseHp, n);
   const speedMul = bossSpeedMul(index, cyc, scale);
   return Object.assign({}, def, {
@@ -672,12 +681,12 @@ function makeBoss(index, partySize, cycle, partyPlayers) {
     x: 640, y: 322,
     hp: maxHp, maxHp, phase: 1,
     state: 'intro', introT: 0,
-    castT: 0, castDur: 0, events: [], recover: 0, timer: 0, cd: .25, act: null, attackCount: 0,
+    castT: 0, castDur: 0, events: [], recover: 0, timer: 0, cd: .25, act: null, attackCount: 0, sinceAttack: BOSS_ATTACK_MIN_GAP,
     flashT: 0, dieT: 0, deathFx: 0, finisher: false, pendingRage: false, followUp: null, forceAct: null,
     breathT: 0, breathDir: 0, breathLen: 440, breathHalf: .36, fireAcc: 0,
     faceX: 1, moveT: 0, chargeDir: null, chargeHitIds: {}, dashT: 0, dashDur: 0, dashSpeed: 0, trailT: 0,
     dashHitR: 84, dashDmg: 26, dashCol: '#8b7862',
-    slamTarget: null
+    slamTarget: null, blockT: -10, rageChain: 0
   });
 }
 
@@ -687,7 +696,7 @@ function rescaleBossForParty(oldN, newN) {
   // A Viking joined or left: recalculate the boon scaling for the party.
   const scale = boonScaleFor(players);
   const cyc = boss.cycle || 1;
-  const newBase = bossBaseHp({ hp: boss.defHp || 500 }, cyc, scale);
+  const newBase = bossBaseHp(boss.defHp || 500, cyc, scale);
   const newMax = scaledBossHp(newBase, newN);
   const ratio = newMax / Math.max(1, boss.maxHp);
   boss.hp = Math.max(1, Math.min(newMax, Math.round(boss.hp * ratio)));
@@ -718,7 +727,7 @@ function onIce(p) {
 }
 
 function rosterOf() {
-  return players.map(p => ({ id: p.netId, slot: p.slot, name: p.name, color: p.color, classId: p.classId }));
+  return players.map(p => ({ id: p.netId, slot: p.slot, name: p.name, color: p.color }));
 }
 
 /* ------------------------------------------------------------
@@ -1009,7 +1018,6 @@ function doMeleeHit(p, a) {
   // While the boss spawns in it cannot be hit or affected by anything:
   // no damage, no combo, no score, no damage numbers and no hit effects.
   if (b.state === 'intro') {
-    if (!b.blockT) b.blockT = -10;
     if (game.time - b.blockT > .4) {
       b.blockT = game.time;
       addFloating(b.x, Math.max(200, b.y - (b.top || 166) + 6), 'SPAWNING · IMMUNE', '#9fd8ff', 26, 800, .75);
@@ -1533,11 +1541,11 @@ function startGame(practiceIndex) {
   // Every boon from earlier bosses and earlier cycles stays active.
   for (const p of players) {
     if (p.isLocal && p.slot === 0 && net.mode !== 'guest') {
-      p.name = save.name || defaultPlayerName(p.slot, p.classId);
       const cls = classFor(save.class);
       const pal = PALETTES[cls.palette] || PALETTES[0];
       p.classId = cls.id; p.title = cls.role; p.weapon = WEAPONS[cls.weapon] || WEAPONS.unarmed;
       p.color = pal.accent; p.palette = pal.art;
+      p.name = save.name || cls.name;
     }
     p.upgrades = save.upgrades.slice(); p.stats = statsFor(p.upgrades, p.classId);
     p.maxHp = 100 + p.stats.hp; p.hp = p.maxHp; p.upgradePick = null;
@@ -1556,6 +1564,8 @@ function endGame(victory) {
   if (game.state === 'ended') return;
   setTouchVisible(false);
   const practice = game.practice != null;
+  // A real defeat ends the run and resets the saga (practice leaves it unchanged).
+  if (!victory && !practice && net.mode !== 'guest') resetSagaProgress();
   if (victory) {
     const totalHp = players.reduce((sum, p) => sum + Math.max(0, p.hp), 0);
     const bonus = Math.round(totalHp * 20);
@@ -1598,10 +1608,11 @@ function endGame(victory) {
     next = cycleUpText(save.cycle);
   } else {
     title = 'VALHALLA WAITS';
-    kicker = 'THE FJORD CLAIMS ANOTHER';
+    kicker = 'THE RUN IS OVER';
     text = party
-      ? `The warband fell to ${boss ? boss.name : 'the fjord'} (Boss ${game.roundIndex + 1} of ${total}). Raise a horn to the fallen. Your boons are kept.`
-      : `You fell to ${boss ? boss.name : 'the fjord'} (Boss ${game.roundIndex + 1} of ${total}). Rise, shield-brother. Your boons are kept.`;
+      ? `The warband fell to ${boss ? boss.name : 'the fjord'} (Boss ${game.roundIndex + 1} of ${total}). The run is over: progress is reset to Cycle 1 and all boons are cleared. Your name and class stay.`
+      : `You fell to ${boss ? boss.name : 'the fjord'} (Boss ${game.roundIndex + 1} of ${total}). The run is over: progress is reset to Cycle 1 and all boons are cleared. Your name and class stay.`;
+    next = 'CYCLE 1 · NO BOONS CARRIED · YOUR NAME AND CLASS STAY';
   }
   const info = {
     victory, practice, cycle: save.cycle, roundIndex: game.roundIndex,
@@ -1620,8 +1631,10 @@ function endGame(victory) {
    BOSS ATTACKS
    ------------------------------------------------------------ */
 function startCast(b, act, dur, events, recover) {
-  // Boss attack speed rises with the cycle and the party's boons.
+  // Casts and recoveries still shorten with the cycle and the party's boons.
+  // The boss loop enforces BOSS_ATTACK_MIN_GAP between attack starts.
   const cm = b.castMul || 1;
+  b.sinceAttack = 0;
   b.state = 'cast'; b.act = act; b.castT = 0; b.castDur = dur * cm; b.recover = Math.max(.12, recover * (b.pace || 1)); b.timer = 0;
   b.events = events.map(e => ({ t: e.t * cm, fn: e.fn, done: false }));
   const tgt = nearestAlive(b.x, b.y) || players[0];
@@ -2654,10 +2667,11 @@ function idleBoss(b, dt) {
 
 function updateBoss(b, dt) {
   b.flashT = Math.max(0, b.flashT - dt);
+  b.sinceAttack = Math.min(BOSS_ATTACK_MIN_GAP, (b.sinceAttack || 0) + dt);
 
   if (b.state === 'intro') {
     b.introT += dt;
-    if (b.introT >= 1.35) { b.state = 'idle'; b.cd = .25; b.blockT = 0; }
+    if (b.introT >= 1.35) { b.state = 'idle'; b.cd = .25; }
     setBossFace(b);
     return;
   }
@@ -2681,7 +2695,7 @@ function updateBoss(b, dt) {
     b.breathT -= dt;
     spawnBreathParticles(b, dt);
   }
-  if (b.pendingRage && (b.state === 'idle' || b.state === 'recover')) {
+  if (b.pendingRage && (b.state === 'idle' || b.state === 'recover') && b.sinceAttack >= BOSS_ATTACK_MIN_GAP) {
     startRage(b);
     return;
   }
@@ -2716,7 +2730,7 @@ function updateBoss(b, dt) {
       // Enraged bosses keep the pressure on: every other attack in phase 2
       // is followed by a quick aimed ground burst under the nearest Viking.
       if (b.phase === 2 && !b.forceAct) {
-        b.rageChain = (b.rageChain || 0) + 1;
+        b.rageChain++;
         if (b.rageChain % 2 === 0) {
           const tg = nearestAlive(b.x, b.y);
           if (tg) addGroundHit(tg.x + rand(-24, 24), tg.y + rand(-14, 14), 58, .5, bd(b, 13), b.aura || b.color || '#ff8a3d', { force: .9, fx: 'explosion' });
@@ -2731,7 +2745,7 @@ function updateBoss(b, dt) {
     idleBoss(b, dt);
     setBossFace(b);
     b.cd -= dt;
-    if (b.cd <= 0) chooseBossAttack(b);
+    if (b.cd <= 0 && b.sinceAttack >= BOSS_ATTACK_MIN_GAP) chooseBossAttack(b);
   }
 }
 
@@ -2970,7 +2984,7 @@ function setSavedName(raw) {
   writeSave();
   const lp = getLocalPlayer();
   if (lp && lp.isLocal) {
-    lp.name = nm || defaultPlayerName(lp.slot);
+    lp.name = nm || defaultPlayerName(lp.slot, lp.classId);
     if (net.mode === 'guest') {
       if (net.conn && net.conn.open) { try { net.conn.send({ t: 'name', name: nm }); } catch (err) { /* ignore */ } }
     } else if (game.state === 'lobby') {
@@ -2983,6 +2997,7 @@ function setSavedName(raw) {
   }
   syncNameInputs();
 }
+
 /* ---- class picker on the title screen ---- */
 function renderClassCards() {
   if (!classCardsEl) return;
@@ -3480,7 +3495,7 @@ function onHostData(conn, data) {
       return;
     }
     const slot = nextFreeSlot();
-    const p = createPlayer(nextNetId++, slot, false, CLASS_BY_ID[data.cl] ? data.cl : undefined);
+    const p = createPlayer(nextNetId++, slot, false, data.cl);
     const joinName = cleanPlayerName(data.name);
     if (joinName) p.name = joinName;
     players.push(p);
@@ -3588,7 +3603,7 @@ function buildSnapshot() {
     shake: r1(game.shake), rf: r2(game.redFlash),
     cy: game.cycle, ar: game.arena, pr: game.practice == null ? -1 : game.practice,
     ps: players.map(p => ({
-      i: p.netId, sl: p.slot, nm: p.name, cl: p.classId || 'bjorn', wp: p.weapon ? p.weapon.id : null, x: r1(p.x), y: r1(p.y), kx: r1(p.knockX), ky: r1(p.knockY),
+      i: p.netId, sl: p.slot, nm: p.name, cl: p.classId || 'bjorn', x: r1(p.x), y: r1(p.y), kx: r1(p.knockX), ky: r1(p.knockY),
       hp: r1(p.hp), mhp: p.maxHp, aa: r2(p.aimAngle), ax: r2(p.aimX), ay: r2(p.aimY), fx: p.faceX,
       wt: r2(p.walkT), mv: p.moving ? 1 : 0,
       atk: p.attack ? { ty: p.attack.type, t: r2(p.attack.t), dur: r2(p.attack.dur), hitAt: r2(p.attack.hitAt), angle: r2(p.attack.angle), h: p.attack.hitDone ? 1 : 0 } : null,
@@ -3960,6 +3975,10 @@ function netTick() {
 /* ---- pause / restart / leaving ---- */
 function showQuitConfirm(on) {
   if (!quitConfirmEl) return;
+  const qt = quitConfirmEl.querySelector('.quit-text');
+  if (qt) qt.textContent = game.practice != null
+    ? 'You will return to the main menu and this practice ends. Your saga is unchanged.'
+    : 'You will return to the main menu and this run ends. Progress resets: cycle 1, boons cleared. Your name and class stay.';
   quitConfirmEl.classList.toggle('hidden', !on);
   if (quitBtn) quitBtn.classList.toggle('hidden', !!on);
   if (on) { try { quitNoBtn.focus(); } catch (err) { /* ignore */ } }
@@ -3967,6 +3986,7 @@ function showQuitConfirm(on) {
 function confirmQuitRun() {
   if (game.state !== 'paused') return;
   showQuitConfirm(false);
+  if (net.mode !== 'guest' && game.practice == null) resetSagaProgress();
   goToMenu('', '');
 }
 
@@ -4076,18 +4096,15 @@ function onKeyDown(e) {
     else if (e.code === 'Enter' && (e.target === menuNameEl || e.target === pauseNameEl)) { e.preventDefault(); e.target.blur(); }
     return;
   }
-  // Escape always cancels the quit confirmation, even when a button has focus.
-  if (game.state === 'paused' && quitConfirmEl && !quitConfirmEl.classList.contains('hidden')) {
-    if (e.code === 'Escape') { e.preventDefault(); showQuitConfirm(false); return; }
-  }
+  // Escape and P cancel the quit confirmation and keep the run, even when a
+  // button in the confirmation has focus.
+  const confirmOpen = game.state === 'paused' && quitConfirmEl && !quitConfirmEl.classList.contains('hidden');
+  if (confirmOpen && (e.code === 'Escape' || e.code === 'KeyP')) { e.preventDefault(); showQuitConfirm(false); return; }
   if (tag === 'button') return;
 
   if (game.state !== 'playing') {
     if (e.repeat) return;
-    // Quit confirmation is open: Escape, P or Enter cancels it and keeps the run.
-    if (game.state === 'paused' && quitConfirmEl && !quitConfirmEl.classList.contains('hidden')) {
-      if (['Escape', 'KeyP', 'Enter', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); showQuitConfirm(false); return; }
-    }
+    if (confirmOpen && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); showQuitConfirm(false); return; }
     if (game.state === 'upgrade') {
       const idx = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1, Digit3: 2, Numpad3: 2 }[e.code];
       if (idx != null) { e.preventDefault(); pickUpgrade(idx); }
