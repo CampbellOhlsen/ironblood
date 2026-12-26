@@ -1,0 +1,76 @@
+# IRONBLOOD
+
+A grim Viking boss-rush arena game for 1–4 players, built with plain HTML5 canvas and JavaScript. It needs no build step and no game server.
+
+**Play now:** https://campbellohlsen.github.io/ironblood/
+
+**Render address (after the Blueprint deploy):** https://ironblood.onrender.com
+
+![Player attacking Skarn in the Ashen Pit](screenshots/01-player-heavy-attack-vs-skarn.jpg)
+
+## How to play
+
+- **Move:** W A S D
+- **Strike:** J or left mouse button
+- **Dash (passes through danger):** Shift or Space
+- On a phone, turn the screen sideways and use the on-screen stick, DASH and weapon (STRIKE / SWORD / SPEAR) buttons.
+- **Solo:** press PLAY SOLO (or Enter) on the title screen.
+- **Co-op:** press HOST CO-OP and share the room code, or join with a code. Co-op uses the public PeerJS broker, so the game itself is still a static site.
+- Beat a boss to pick a boon. Boons stack (for example `SWORD WHETSTONE ×3`) and each copy adds its full effect. Weapon boons match your Viking's weapon (sword or spear).
+- Bosses grow stronger with the number and power of boons your party carries, and with each New Cycle. The HUD shows the boon bonus at the start of every fight.
+- Set your Viking name on the title screen or in the pause screen. It is saved and shown on the HUD and the end-of-run damage leaderboard.
+- Beat all 8 bosses to finish the cycle, then start a harder New Cycle.
+
+## Bosses
+
+| # | Boss | Arena |
+|---|------|-------|
+| 1 | Skarn the Bonecrusher | Ashen Pit |
+| 2 | Syldr Ash-Priestess | Ashen Pit |
+| 3 | Vargr Winter-Fang | Frostfjord |
+| 4 | Fáfnir Gravewyrm | Frostfjord |
+| 5 | Mordred the Drowned King | Drowned Deep |
+| 6 | Rán Tide-Weaver | Drowned Deep |
+| 7 | Eirvíg Crimson Valkyrie | Doomspire |
+| 8 | The Ironblood | Doomspire |
+
+## Run locally
+
+No install and no build. Serve the folder with any static file server:
+
+```sh
+python3 -m http.server 8080
+```
+
+Then open http://localhost:8080.
+
+## Project layout
+
+```
+index.html            page, HUD, menus
+style.css             page and UI styles
+js/game.js            game loop, fight rules, co-op, save data
+js/art.js             runtime character drawing (sprite hook + vector fallback)
+js/sprites.js         sprite sheet frame data and animator
+js/fxart.js           pixel-art boss attack effects (with vector fallback)
+js/bossart.js         boss art
+assets/fx/*.png       boss attack effect strips (Foozle, CC0)
+tools/build_fx.py     rebuilds the FX strips from the source pack
+js/arenaart.js        arena backgrounds
+js/vendor/peerjs.min.js  online co-op transport (MIT)
+assets/sprites/*.png  character sprite sheets
+tools/build_sprites.py  rebuilds the sprite sheets from the source packs
+screenshots/          gameplay captures
+CREDITS.md            art sources, authors and licences
+render.yaml           Render Blueprint (static site named "ironblood")
+```
+
+## Hosting
+
+- **GitHub Pages** serves this repo from `main`, root folder: https://campbellohlsen.github.io/ironblood/
+- **Render** can serve the same repo as a free static site from `render.yaml`: service name `ironblood`, publish path `.`, no build command.
+  If the name `ironblood` is already taken on Render, change `name:` in `render.yaml` to `ironblood-game` and push; the address becomes https://ironblood-game.onrender.com.
+
+## Credits
+
+Character art, authors and licences are listed in [CREDITS.md](CREDITS.md). Two sprite packs are CC BY 4.0 (Admurin, chierit); the rest are CC0. Fonts load from Google Fonts. Online co-op uses PeerJS (MIT).
