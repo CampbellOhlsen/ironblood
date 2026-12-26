@@ -16,7 +16,9 @@ A grim Viking boss-rush arena game for 1–4 players, built with plain HTML5 can
 - On a phone, turn the screen sideways and use the on-screen stick, DASH and weapon (STRIKE / SWORD / SPEAR) buttons.
 - **Solo:** press PLAY SOLO (or Enter) on the title screen.
 - **Co-op:** press HOST CO-OP and share the room code, or join with a code. Co-op uses the public PeerJS broker, so the game itself is still a static site.
-- Beat a boss to pick a boon. Boons stack (for example `SWORD WHETSTONE ×3`) and each copy adds its full effect. Weapon boons match your Viking's weapon (sword or spear).
+- **Pick a class** on the title screen before you start: Bjorn (unarmed brawler), Astrið (spear huntress), Halvar (sword-skald) or Sigrún (sword rune-knight). Each class has its own sprite, weapon, strengths and weapon boons. The chosen class is saved with your saga.
+- Beat a boss to pick a boon. Boons stack (for example `SPEAR WHETSTONE ×3`) and each copy adds its full effect. Weapon boons match your class's weapon (sword, spear or unarmed).
+- Press Escape or P to pause. In the pause menu you can change your name, return to battle, or quit the run back to the main menu (with a confirmation step).
 - Bosses grow stronger with the number and power of boons your party carries, and with each New Cycle. The HUD shows the boon bonus at the start of every fight.
 - Set your Viking name on the title screen or in the pause screen. It is saved and shown on the HUD and the end-of-run damage leaderboard.
 - Beat all 8 bosses to finish the cycle, then start a harder New Cycle.
@@ -54,8 +56,9 @@ js/art.js             runtime character drawing (sprite hook + vector fallback)
 js/sprites.js         sprite sheet frame data and animator
 js/fxart.js           pixel-art boss attack effects (with vector fallback)
 js/bossart.js         boss art
-assets/fx/*.png       boss attack effect strips (Foozle, CC0)
-tools/build_fx.py     rebuilds the FX strips from the source pack
+assets/fx/*.png       boss attack effect strips (Cethiel, CodeManu, DevWizard; CC0)
+assets/classes/*.png  class portraits for the title screen picker
+tools/build_fx.py     rebuilds the FX strips from the source packs
 js/arenaart.js        arena backgrounds
 js/vendor/peerjs.min.js  online co-op transport (MIT)
 assets/sprites/*.png  character sprite sheets

@@ -1,8 +1,9 @@
 /* ============================================================
    IRONBLOOD - fxart.js
    Pixel-art boss attack effects. The sprite strips in assets/fx/
-   come from the CC0 "Pixel Magic Effects" pack by Foozle (see
-   CREDITS.md) and are packed by tools/build_fx.py.
+   are packed from free CC0 packs (Cethiel, CodeManu, DevWizard;
+   see CREDITS.md) by tools/build_fx.py. No effect pixels are drawn
+   by code at runtime.
    Every draw call returns false (or draws nothing) when its strip
    has not loaded, so art.js keeps its vector attack shapes as the
    fallback.
@@ -15,18 +16,22 @@
   const clamp = (v, a, b) => (v < a ? a : (v > b ? b : v));
   const rgba = IB.Draw.rgba;
 
+  // Reference box used by all the tuned in-game scales below.
   const F = 64;
+
+  // fw/fh: one cell in the strip. fit: how much of the cell the effect
+  // fills, so every sprite lands in the same visual box as before.
   const SHEETS = {
-    fireball:    { src: 'assets/fx/fireball.png',    frames: 10, fps: 22, loop: true },
-    water:       { src: 'assets/fx/water.png',       frames: 10, fps: 20, loop: true },
-    spear:       { src: 'assets/fx/spear.png',       frames: 12, fps: 26, loop: true },
-    rocks:       { src: 'assets/fx/rocks.png',       frames: 10, fps: 18, loop: true },
-    explosion:   { src: 'assets/fx/explosion.png',   frames: 7,  fps: 18, loop: false },
-    earth_spike: { src: 'assets/fx/earth_spike.png', frames: 9,  fps: 16, loop: false },
-    geyser:      { src: 'assets/fx/geyser.png',      frames: 13, fps: 18, loop: false },
-    tornado:     { src: 'assets/fx/tornado.png',     frames: 9,  fps: 14, loop: true },
-    wind:        { src: 'assets/fx/wind.png',        frames: 10, fps: 24, loop: true },
-    portal:      { src: 'assets/fx/portal.png',      frames: 10, fps: 16, loop: true }
+    fireball:    { src: 'assets/fx/fireball.png',    frames: 14, fps: 26, loop: true,  fw: 188, fh: 108, fit: 1.2 },
+    water:       { src: 'assets/fx/water.png',       frames: 5,  fps: 16, loop: true,  fw: 150, fh: 150, fit: 1.1 },
+    spear:       { src: 'assets/fx/spear.png',       frames: 5,  fps: 20, loop: true,  fw: 150, fh: 150, fit: 1.1 },
+    rocks:       { src: 'assets/fx/rocks.png',       frames: 5,  fps: 14, loop: false, fw: 150, fh: 150, fit: 1.25 },
+    explosion:   { src: 'assets/fx/explosion.png',   frames: 32, fps: 40, loop: false, fw: 100, fh: 100, fit: 1.1 },
+    earth_spike: { src: 'assets/fx/earth_spike.png', frames: 5,  fps: 14, loop: false, fw: 150, fh: 150, fit: 1.3 },
+    geyser:      { src: 'assets/fx/geyser.png',      frames: 5,  fps: 14, loop: false, fw: 150, fh: 150, fit: 1.3 },
+    tornado:     { src: 'assets/fx/tornado.png',     frames: 64, fps: 34, loop: true,  fw: 100, fh: 100, fit: 1.1 },
+    wind:        { src: 'assets/fx/wind.png',        frames: 6,  fps: 20, loop: true,  fw: 16,  fh: 16,  fit: 1.0 },
+    portal:      { src: 'assets/fx/portal.png',      frames: 64, fps: 34, loop: true,  fw: 100, fh: 100, fit: 1.05 }
   };
 
   const images = {}, loaded = {}, tints = {};
@@ -52,7 +57,7 @@
   function buildTint(id, color) {
     const img = images[id];
     const sh = SHEETS[id];
-    const w = sh.frames * F, h = F;
+    const w = sh.frames * sh.fw, h = sh.fh;
     try {
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
@@ -109,6 +114,9 @@
     if (!sheet) return false;
     const f = o.frame != null ? clamp(o.frame | 0, 0, sh.frames - 1) : frameOf(id, o.age || 0);
     const sc = o.scale == null ? 1 : o.scale;
+    const box = F * sc * (sh.fit || 1);
+    const m = Math.max(sh.fw, sh.fh);
+    const dw = box * sh.fw / m, dh = box * sh.fh / m;
     c.save();
     c.imageSmoothingEnabled = false;
     c.translate(x, y);
@@ -116,7 +124,7 @@
     if (o.flip) c.scale(-1, 1);
     if (o.alpha != null) c.globalAlpha *= clamp(o.alpha, 0, 1);
     if (o.blend) c.globalCompositeOperation = o.blend;
-    c.drawImage(sheet, f * F, 0, F, F, -F * sc / 2, -F * sc / 2, F * sc, F * sc);
+    c.drawImage(sheet, f * sh.fw, 0, sh.fw, sh.fh, -dw / 2, -dh / 2, dw, dh);
     c.restore();
     return true;
   }
@@ -133,7 +141,7 @@
     c.restore();
   }
 
-  /* ---- projectiles: fireballs, water orbs, molten spears ---- */
+  /* ---- projectiles: fireballs, water orbs, lances ---- */
   function drawProjectile(c, p) {
     const id = p.fx || 'fireball';
     if (!SHEETS[id] || !loaded[id]) return false;
@@ -147,14 +155,15 @@
       }
     }
     glow(c, p.x, p.y, (p.r || 12) * 2.6, col, .4);
-    // Flying frames only: fireball 0-4, water orb 2-5, molten spear 2-6.
-    const range = id === 'fireball' ? [0, 4] : (id === 'water' ? [2, 5] : (id === 'spear' ? [2, 6] : [0, SHEETS[id].frames - 1]));
-    const span = range[1] - range[0] + 1;
-    const tick = Math.floor((p.age || 0) * SHEETS[id].fps + (p.seed || 0) * 2.7);
-    const frame = range[0] + ((tick % span) + span) % span;
+    const sh = SHEETS[id];
+    const tick = Math.floor((p.age || 0) * sh.fps + (p.seed || 0) * 2.7);
+    const frame = ((tick % sh.frames) + sh.frames) % sh.frames;
+    // The fireball and water comet art flies to the right; the orb and
+    // lance art is upright, so they spin or turn with the travel angle.
+    const rot = id === 'fireball' || id === 'spear' ? ang : (id === 'water' ? (p.age || 0) * 2.4 : 0);
     draw(c, id, p.x, p.y, {
       frame,
-      rot: id === 'spear' ? ang + Math.PI * .5 : (id === 'fireball' ? ang : 0),
+      rot,
       scale: id === 'fireball' ? 1.16 : 1.3,
       color: col
     });
@@ -181,7 +190,7 @@
     for (let i = 0; i < n; i++) {
       const a = spin + i / n * TAU;
       draw(c, 'wind', Math.cos(a) * (radius - 2), Math.sin(a) * (radius - 2), {
-        frame: Math.floor(((r.age || 0) * 24 + i * 3) % 10),
+        frame: Math.floor(((r.age || 0) * 20 + i * 3) % 6),
         rot: a + Math.PI * .5,
         scale: sc,
         color: col,
@@ -213,7 +222,7 @@
     c.save();
     c.translate(tg.x, tg.y); c.scale(1, GYS);
     draw(c, 'portal', 0, 0, {
-      age: tg.t * 1.6,
+      age: tg.t * 2.2,
       scale: clamp(tg.r / 27, .9, 7.6),
       color: col,
       alpha: .34 + .3 * p,

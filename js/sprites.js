@@ -17,7 +17,12 @@
     images[id] = img;
   });
   function ok(id) { return loaded[id] === true && images[id] && images[id].naturalWidth > 0; }
-  function playerId(p) { return PLAYER_IDS[(p.slot | 0) & 3]; }
+  function playerId(p) {
+    // The chosen class decides the sprite; slot order is only the fallback.
+    var cid = p && p.classId;
+    if (cid && DATA[cid] && PLAYER_IDS.indexOf(cid) !== -1) return cid;
+    return PLAYER_IDS[(p.slot | 0) & 3];
+  }
 
   function blit(c, id, a, idx) {
     var d = DATA[id], img = images[id];

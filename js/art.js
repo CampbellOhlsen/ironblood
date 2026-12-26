@@ -2812,6 +2812,51 @@
     c.restore();
   }
 
+  // While the boss spawns in it is immune: show a bright ward and a clear
+  // SPAWNING label so the player knows not to waste hits yet.
+  function drawSpawnShield(c, b, t) {
+    const col = b.aura || b.color || '#7fd6ff';
+    const cy = -(b.top || 166) * .5;
+    const rx = Math.max(70, (b.radius || 60) * 1.75 + 8);
+    const ry = Math.max(84, (b.top || 166) * .64);
+    const pulse = .5 + .5 * Math.sin(t * 6);
+    c.save();
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'lighter';
+    const g = c.createRadialGradient(0, cy, ry * .18, 0, cy, Math.max(rx, ry));
+    g.addColorStop(0, rgba('#cfefff', .04));
+    g.addColorStop(.7, rgba(col, .13 + .07 * pulse));
+    g.addColorStop(1, rgba(col, .04));
+    c.fillStyle = g; c.beginPath(); c.ellipse(0, cy, rx, ry, 0, 0, TAU); c.fill();
+    c.strokeStyle = rgba('#e4f6ff', .55 + .22 * pulse); c.lineWidth = 4.5;
+    c.beginPath(); c.ellipse(0, cy, rx, ry, 0, 0, TAU); c.stroke();
+    c.strokeStyle = rgba(col, .42); c.lineWidth = 2.4;
+    c.beginPath(); c.ellipse(0, cy, rx * .86, ry * .86, 0, 0, TAU); c.stroke();
+    // rune motes climbing the ward
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * TAU + t * .9;
+      const m = .55 + ((t * .55 + i * .17) % 1) * .4;
+      const px = Math.cos(a) * rx * m, py = cy + Math.sin(a) * ry * m;
+      c.fillStyle = rgba('#e4f6ff', .5 + .35 * pulse);
+      c.fillRect(px - 2.5, py - 2.5, 5, 5);
+    }
+    c.restore();
+    // label above the ward
+    c.save();
+    c.globalAlpha = 1;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    const ly = cy - ry + 26;
+    c.font = '800 28px "Barlow Condensed", "Arial Narrow", sans-serif';
+    c.strokeStyle = 'rgba(4,6,8,.94)'; c.lineWidth = 7;
+    c.strokeText('SPAWNING', 0, ly);
+    c.fillStyle = `rgba(214,242,255,${.78 + .22 * pulse})`;
+    c.fillText('SPAWNING', 0, ly);
+    c.font = '700 17px "Barlow Condensed", "Arial Narrow", sans-serif';
+    c.strokeText('IMMUNE TO DAMAGE', 0, ly + 23);
+    c.fillStyle = rgba(col, .95); c.fillText('IMMUNE TO DAMAGE', 0, ly + 23);
+    c.restore();
+  }
+
   function drawBoss(c, b, t) {
     clockT = t;
     c.save();
@@ -2849,6 +2894,7 @@
       else if (b.key === 'fafnir') drawFafnir(c, b, t);
       else if (IB.BossArt && IB.BossArt[b.key]) IB.BossArt[b.key](c, b, t);
     }
+    if (b.state === 'intro') drawSpawnShield(c, b, t);
     // hit flash: a cheap additive glow instead of a canvas filter,
     // which can stall some GPUs for seconds on every hit
     if (b.flashT > 0) {

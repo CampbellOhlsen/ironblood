@@ -46,6 +46,25 @@ const PALETTES = [
   }
 ];
 
+/* ---- classes: sprite, weapon and strengths picked before a run ---- */
+const CLASSES = [
+  { id: 'bjorn', name: 'BJORN', role: 'BERZERKER', weapon: 'unarmed', palette: 0,
+    desc: 'Bare-knuckle brawler. +35 health, +15% attack speed, +10% movement speed.',
+    mods: { hp: 35, atkSpd: 1.15, speed: 1.10 } },
+  { id: 'astrid', name: 'ASTRIÐ', role: 'SPEAR HUNTRESS', weapon: 'spear', palette: 1,
+    desc: 'Reach fighter. +18% reach, +10% movement speed, +10% critical chance.',
+    mods: { range: 1.18, speed: 1.10, critAdd: .10 } },
+  { id: 'halvar', name: 'HALVAR', role: 'SWORD-SKALD', weapon: 'sword', palette: 2,
+    desc: 'Hardy swordsman. +12% damage, +25 health, takes 10% less damage.',
+    mods: { dmg: 1.12, hp: 25, armor: .10 } },
+  { id: 'sigrun', name: 'SIGRÚN', role: 'RUNE-KNIGHT', weapon: 'sword', palette: 3,
+    desc: 'Swift duelist. +25% critical chance, +12% attack speed, dash recharges 20% faster.',
+    mods: { critAdd: .25, atkSpd: 1.12, dashCd: .8 } }
+];
+const CLASS_BY_ID = {};
+for (const c of CLASSES) CLASS_BY_ID[c.id] = c;
+function classFor(id) { return CLASS_BY_ID[id] || CLASSES[0]; }
+
 const ATTACKS = [
   { dur: .34, hitAt: .11, damage: 26, range: 112, arc: 1.38 },
   { dur: .34, hitAt: .11, damage: 28, range: 112, arc: 1.38 },
@@ -177,8 +196,10 @@ const WEAPONS = {
   spear: { id: 'spear', label: 'SPEAR', noun: 'spear', hit: 'spear hit', icon: 'spear' },
   unarmed: { id: 'unarmed', label: 'UNARMED', noun: 'unarmed', hit: 'unarmed strike', icon: 'fist' }
 };
-const SLOT_WEAPONS = ['sword', 'spear', 'sword', 'sword'];
-function weaponForSlot(slot) { return WEAPONS[SLOT_WEAPONS[((slot | 0) % 4 + 4) % 4]] || WEAPONS.unarmed; }
+function weaponForSlot(slot) {
+  const cls = CLASSES[((slot | 0) % CLASSES.length + CLASSES.length) % CLASSES.length] || CLASSES[0];
+  return WEAPONS[cls.weapon] || WEAPONS.unarmed;
+}
 function weaponIconSvg(kind) {
   if (kind === 'spear') return '<svg class="boon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 14.4 10.6 6" stroke="#b98a4e" stroke-width="1.7" stroke-linecap="square"/><path d="M10.2 6.4 13.4 1.4 14.6 2.6 9.6 7.8Z" fill="#e9e4d4"/><path d="M13.4 1.4 14.6 2.6 12.4 4.2 11 3Z" fill="#ffffff"/><path d="M8.2 8.2 10.8 10.8 9.6 11.6 7.2 9Z" fill="#a5271d"/><path d="M1.4 15.2 2.6 14 3.4 14.8 2.2 16Z" fill="#e0a84a"/></svg>';
   if (kind === 'fist') return '<svg class="boon-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.4 3.2 11 2l.5 2.2-5.6 1.2Z" fill="#8a8f96"/><path d="M3 5.2h9.4V7H3Z" fill="#d9a273"/><path d="M3 7h10v4.6a1.4 1.4 0 0 1-1.4 1.4H4.4A1.4 1.4 0 0 1 3 11.6Z" fill="#c98f63"/><path d="M6 8v-1.2h1.2V8ZM8 8v-1.2h1.2V8ZM10 8v-1.2h1.2V8Z" fill="#e6b689"/><path d="M3 11.6h10v1H3Z" fill="#8a5a38"/></svg>';
@@ -246,7 +267,7 @@ function boonIconHtml(u, w) {
 function emptyStats() {
   return { dmg: 1, atkSpd: 1, speed: 1, range: 1, arc: 1, hp: 0, dashCd: 1, dashN: 0, lifesteal: 0, crit: 0, critN: 0, critMult: 2, armor: 0, armorN: 0, bane: 0 };
 }
-function statsFor(list) {
+function statsFor(list, classId) {
   const st = emptyStats();
   if (list) for (const id of list) { const u = UPGRADE_BY_ID[id]; if (u) u.apply(st); }
   // Every copy stacks: dash and armour use repeated multipliers, crit stacks
@@ -255,6 +276,19 @@ function statsFor(list) {
   st.armor = Math.min(.9, 1 - Math.pow(.82, st.armorN));
   st.crit = Math.min(1, .2 * st.critN);
   st.critMult = 2 + .5 * Math.max(0, st.critN - 5);
+  // Class strengths sit on top of the boons.
+  const cls = classId ? CLASS_BY_ID[classId] : null;
+  if (cls && cls.mods) {
+    const m = cls.mods;
+    if (m.dmg) st.dmg *= m.dmg;
+    if (m.atkSpd) st.atkSpd *= m.atkSpd;
+    if (m.speed) st.speed *= m.speed;
+    if (m.range) st.range *= m.range;
+    if (m.hp) st.hp += m.hp;
+    if (m.armor) st.armor = Math.min(.9, 1 - (1 - st.armor) * (1 - m.armor));
+    if (m.critAdd) st.crit = Math.min(1, st.crit + m.critAdd);
+    if (m.dashCd) st.dashCd = Math.max(.12, st.dashCd * m.dashCd);
+  }
   return st;
 }
 function attackStats(p, type) {
@@ -272,7 +306,7 @@ function applyUpgrade(p, id) {
   const u = UPGRADE_BY_ID[id];
   if (!p || !u) return;
   p.upgrades.push(id);
-  p.stats = statsFor(p.upgrades);
+  p.stats = statsFor(p.upgrades, p.classId);
   const newMax = 100 + p.stats.hp;
   const gain = Math.max(0, newMax - p.maxHp);
   p.maxHp = newMax;
@@ -357,6 +391,11 @@ const endBoardTotalEl = document.getElementById('endBoardTotal');
 const upgradeBoardEl = document.getElementById('upgradeBoard');
 const menuNameEl = document.getElementById('menuName');
 const pauseNameEl = document.getElementById('pauseName');
+const classCardsEl = document.getElementById('classCards');
+const quitBtn = document.getElementById('quitBtn');
+const quitConfirmEl = document.getElementById('quitConfirm');
+const quitYesBtn = document.getElementById('quitYesBtn');
+const quitNoBtn = document.getElementById('quitNoBtn');
 
 const isTouch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
 if (isTouch) document.body.classList.add('touch');
@@ -376,11 +415,13 @@ const SAVE_KEY = 'ironblood.save.v2';
 function cleanPlayerName(raw) {
   return String(raw == null ? '' : raw).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
 }
-function defaultPlayerName(slot) {
-  return PALETTES[(((slot | 0) % PALETTES.length) + PALETTES.length) % PALETTES.length].name;
+function defaultPlayerName(slot, classId) {
+  if (classId && CLASS_BY_ID[classId]) return CLASS_BY_ID[classId].name;
+  const cls = CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length];
+  return cls ? cls.name : PALETTES[0].name;
 }
 function defaultSave() {
-  return { cycle: 1, upgrades: [], highestBoss: 0, bestScore: 0, name: '' };
+  return { cycle: 1, upgrades: [], highestBoss: 0, bestScore: 0, name: '', class: 'bjorn' };
 }
 function loadSave() {
   const out = defaultSave();
@@ -394,6 +435,7 @@ function loadSave() {
     out.highestBoss = Math.max(0, Math.min(BOSS_COUNT, parseInt(s.highestBoss, 10) || 0));
     out.upgrades = Array.isArray(s.upgrades) ? s.upgrades.filter(id => UPGRADE_BY_ID[id]).slice(0, 500) : [];
     out.name = typeof s.name === 'string' ? cleanPlayerName(s.name) : '';
+    out.class = CLASS_BY_ID[s.class] ? s.class : 'bjorn'; // old saves keep the default class
     out.bestScore = Math.max(out.bestScore, parseInt(s.bestScore, 10) || 0);
   } catch (e) { /* broken save: start fresh */ }
   return out;
@@ -576,12 +618,14 @@ function inGroundCircle(px, py, x, y, r, margin) {
 /* ------------------------------------------------------------
    FACTORIES
    ------------------------------------------------------------ */
-function createPlayer(netId, slot, isLocal) {
-  const pal = PALETTES[slot % PALETTES.length];
-  const wp = weaponForSlot(slot);
-  const ownName = isLocal ? (save.name || pal.name) : pal.name;
+function createPlayer(netId, slot, isLocal, classId) {
+  const fallback = CLASSES[(((slot | 0) % CLASSES.length) + CLASSES.length) % CLASSES.length] || CLASSES[0];
+  const cls = classId && CLASS_BY_ID[classId] ? CLASS_BY_ID[classId] : fallback;
+  const pal = PALETTES[cls.palette] || PALETTES[0];
+  const wp = WEAPONS[cls.weapon] || WEAPONS.unarmed;
+  const ownName = isLocal ? (save.name || cls.name) : cls.name;
   return {
-    netId, slot, name: ownName, title: pal.title, color: pal.accent, palette: pal.art, weapon: wp,
+    netId, slot, classId: cls.id, name: ownName, title: cls.role, color: pal.accent, palette: pal.art, weapon: wp,
     isLocal: !!isLocal, netIsRemote: !isLocal,
     upgrades: [], stats: emptyStats(), upgradePick: null,
     x: SPAWN_POINTS[slot][0], y: SPAWN_POINTS[slot][1], knockX: 0, knockY: 0,
@@ -595,31 +639,40 @@ function createPlayer(netId, slot, isLocal) {
   };
 }
 
+/* ---- boss difficulty tuning (boon and cycle scaling stack on top) ---- */
+const BOSS_HP_TUNE = 1.55;
+const BOSS_DMG_TUNE = 1.15;
+const BOSS_SPEED_TUNE = 1.12;
+function bossBaseHp(def, cyc, scale) { return Math.round(def.hp * BOSS_HP_TUNE * cycleHpMul(cyc) * scale.hpMul); }
+function bossDmgMul(index, cyc, scale) { return BOSS_DMG_TUNE * (1 + .075 * index) * cycleDmgMul(cyc) * scale.dmgMul; }
+function bossSpeedMul(index, cyc, scale) { return (1 + .045 * index) * cycleSpeedMul(cyc) * scale.speedMul * BOSS_SPEED_TUNE; }
+function bossCastMul(cyc, scale) { return 1 / Math.min(1.9, 1.3 * cycleSpeedMul(cyc) * scale.speedMul); }
+function bossExtra(order, cyc) { return Math.min(5, (cyc - 1) + Math.floor((order - 1) / 2)); }
+
 function makeBoss(index, partySize, cycle, partyPlayers) {
   const def = BOSSES[index];
   const n = Math.max(1, partySize || 1);
   const cyc = Math.max(1, cycle || 1);
   // Boons are counted again here, right before the fight starts.
   const scale = boonScaleFor(partyPlayers || players || []);
-  const baseHp = Math.round(def.hp * cycleHpMul(cyc) * scale.hpMul);
+  const baseHp = bossBaseHp(def, cyc, scale);
   const maxHp = scaledBossHp(baseHp, n);
-  const speedMul = (1 + .025 * index) * cycleSpeedMul(cyc) * scale.speedMul;
-  const cycleSpeed = cycleSpeedMul(cyc) * scale.speedMul;
+  const speedMul = bossSpeedMul(index, cyc, scale);
   return Object.assign({}, def, {
     baseHp, defHp: def.hp, partySize: n, order: index + 1, cycle: cyc, boonScale: scale,
     arena: def.arena || 0, arenaCol: (ARENAS[def.arena || 0] || ARENAS[0]).accent,
-    dmgMul: (1 + .07 * index) * cycleDmgMul(cyc) * scale.dmgMul,
-    speedMul, pace: 1 / Math.min(1.75, speedMul),
-    castMul: 1 / Math.min(1.45, cycleSpeed),
-    moveMul: Math.min(1.5, 1 + .02 * index + .06 * (cyc - 1)),
-    projMul: Math.min(1.6, 1 + .015 * index + .05 * (cyc - 1) + .05 * scale.power),
-    extra: Math.min(4, cyc - 1),
+    dmgMul: bossDmgMul(index, cyc, scale),
+    speedMul, pace: 1 / Math.min(2.1, speedMul * 1.12),
+    castMul: bossCastMul(cyc, scale),
+    moveMul: Math.min(1.7, 1 + .03 * index + .07 * (cyc - 1)),
+    projMul: Math.min(1.8, 1 + .02 * index + .05 * (cyc - 1) + .05 * scale.power),
+    extra: bossExtra(index + 1, cyc),
     patterns: def.patterns.slice(0, Math.min(def.patterns.length, def.baseCount + (cyc - 1))),
     smokeC: def.breathP ? def.breathP[1] : '#8fdc4a',
     x: 640, y: 322,
     hp: maxHp, maxHp, phase: 1,
     state: 'intro', introT: 0,
-    castT: 0, castDur: 0, events: [], recover: 0, timer: 0, cd: .4, act: null, attackCount: 0,
+    castT: 0, castDur: 0, events: [], recover: 0, timer: 0, cd: .25, act: null, attackCount: 0,
     flashT: 0, dieT: 0, deathFx: 0, finisher: false, pendingRage: false, followUp: null, forceAct: null,
     breathT: 0, breathDir: 0, breathLen: 440, breathHalf: .36, fireAcc: 0,
     faceX: 1, moveT: 0, chargeDir: null, chargeHitIds: {}, dashT: 0, dashDur: 0, dashSpeed: 0, trailT: 0,
@@ -634,15 +687,15 @@ function rescaleBossForParty(oldN, newN) {
   // A Viking joined or left: recalculate the boon scaling for the party.
   const scale = boonScaleFor(players);
   const cyc = boss.cycle || 1;
-  const newBase = Math.round((boss.defHp || 500) * cycleHpMul(cyc) * scale.hpMul);
+  const newBase = bossBaseHp({ hp: boss.defHp || 500 }, cyc, scale);
   const newMax = scaledBossHp(newBase, newN);
   const ratio = newMax / Math.max(1, boss.maxHp);
   boss.hp = Math.max(1, Math.min(newMax, Math.round(boss.hp * ratio)));
   boss.maxHp = newMax; boss.baseHp = newBase; boss.partySize = newN; boss.boonScale = scale;
-  boss.dmgMul = (1 + .07 * (boss.order - 1)) * cycleDmgMul(cyc) * scale.dmgMul;
-  const speedMul = (1 + .025 * (boss.order - 1)) * cycleSpeedMul(cyc) * scale.speedMul;
-  boss.speedMul = speedMul; boss.pace = 1 / Math.min(1.75, speedMul);
-  boss.castMul = 1 / Math.min(1.45, cycleSpeedMul(cyc) * scale.speedMul);
+  boss.dmgMul = bossDmgMul(boss.order - 1, cyc, scale);
+  const speedMul = bossSpeedMul(boss.order - 1, cyc, scale);
+  boss.speedMul = speedMul; boss.pace = 1 / Math.min(2.1, speedMul * 1.12);
+  boss.castMul = bossCastMul(cyc, scale);
   hudCache.trial = ''; hudCache.boss = -1; hudCache.boonHint = '';
 }
 
@@ -665,7 +718,7 @@ function onIce(p) {
 }
 
 function rosterOf() {
-  return players.map(p => ({ id: p.netId, slot: p.slot, name: p.name, color: p.color }));
+  return players.map(p => ({ id: p.netId, slot: p.slot, name: p.name, color: p.color, classId: p.classId }));
 }
 
 /* ------------------------------------------------------------
@@ -953,6 +1006,18 @@ function startAttackFor(p) {
 function doMeleeHit(p, a) {
   const b = boss;
   if (!isBossAlive() || !b || game.state !== 'playing') return;
+  // While the boss spawns in it cannot be hit or affected by anything:
+  // no damage, no combo, no score, no damage numbers and no hit effects.
+  if (b.state === 'intro') {
+    if (!b.blockT) b.blockT = -10;
+    if (game.time - b.blockT > .4) {
+      b.blockT = game.time;
+      addFloating(b.x, Math.max(200, b.y - (b.top || 166) + 6), 'SPAWNING · IMMUNE', '#9fd8ff', 26, 800, .75);
+      sparkBurst(b.x + rand(-34, 34), b.y - 84, b.aura || '#9fd8ff', 5, 220);
+    }
+    game.shake = Math.max(game.shake, 2);
+    return;
+  }
   const dx = b.x - p.x, dy = b.y - p.y;
   const d = Math.hypot(dx, dy);
   const ang = Math.atan2(dy, dx);
@@ -1431,7 +1496,10 @@ function startRound(index, fromDeath) {
   };
   game.bannerQueue = arenaCard ? [introCard] : [];
   game.banner = arenaCard || introCard;
-  if (arenaCard) boss.introT = -arenaCard.dur;
+  // Keep the spawn animation running until just after the intro banner clears,
+  // so the player sees the ward and the SPAWNING label before the fight starts.
+  const bannerTotal = (arenaCard ? arenaCard.dur : 0) + introCard.dur;
+  boss.introT = -(bannerTotal - .45);
   game.state = 'playing';
   game.combo = 0; game.comboTimer = 0; game.hitstop = 0; game.allDownT = 0;
   smokePuff(boss.x, boss.y - 40, ar.accent, 12, 48);
@@ -1460,12 +1528,18 @@ function startGame(practiceIndex) {
   particles = []; projectiles = []; telegraphs = []; rings = []; texts = []; afterimages = []; netFx = []; bursts = [];
   game.damage = emptyBoard(); game.fightDamage = emptyBoard(); game.fightBoard = null;
   if (net.mode === 'solo' || !players.length) {
-    players = [createPlayer(0, 0, true)];
+    players = [createPlayer(0, 0, true, save.class)];
   }
   // Every boon from earlier bosses and earlier cycles stays active.
   for (const p of players) {
-    if (p.isLocal && p.slot === 0 && net.mode !== 'guest') p.name = save.name || defaultPlayerName(p.slot);
-    p.upgrades = save.upgrades.slice(); p.stats = statsFor(p.upgrades);
+    if (p.isLocal && p.slot === 0 && net.mode !== 'guest') {
+      p.name = save.name || defaultPlayerName(p.slot, p.classId);
+      const cls = classFor(save.class);
+      const pal = PALETTES[cls.palette] || PALETTES[0];
+      p.classId = cls.id; p.title = cls.role; p.weapon = WEAPONS[cls.weapon] || WEAPONS.unarmed;
+      p.color = pal.accent; p.palette = pal.art;
+    }
+    p.upgrades = save.upgrades.slice(); p.stats = statsFor(p.upgrades, p.classId);
     p.maxHp = 100 + p.stats.hp; p.hp = p.maxHp; p.upgradePick = null;
   }
   game.upgradeChoices = []; game.upgradeAt = 0;
@@ -1548,7 +1622,7 @@ function endGame(victory) {
 function startCast(b, act, dur, events, recover) {
   // Boss attack speed rises with the cycle and the party's boons.
   const cm = b.castMul || 1;
-  b.state = 'cast'; b.act = act; b.castT = 0; b.castDur = dur * cm; b.recover = Math.max(.22, recover * (b.pace || 1)); b.timer = 0;
+  b.state = 'cast'; b.act = act; b.castT = 0; b.castDur = dur * cm; b.recover = Math.max(.12, recover * (b.pace || 1)); b.timer = 0;
   b.events = events.map(e => ({ t: e.t * cm, fn: e.fn, done: false }));
   const tgt = nearestAlive(b.x, b.y) || players[0];
   if (tgt && Math.abs(tgt.x - b.x) > 8) b.faceX = tgt.x < b.x ? -1 : 1;
@@ -2556,17 +2630,18 @@ function idleBoss(b, dt) {
   const tgt = nearestAlive(b.x, b.y);
   if (!tgt) return;
   const dx = tgt.x - b.x, dy = tgt.y - b.y, d = Math.hypot(dx, dy) || 1;
-  let mx = 0, my = 0, sp = b.speed * (b.phase === 2 ? 1.28 : 1) * (b.moveMul || 1);
+  let mx = 0, my = 0, sp = b.speed * BOSS_SPEED_TUNE * (b.phase === 2 ? 1.36 : 1) * (b.moveMul || 1);
   if (b.key === 'skarn') {
     if (d > 94) { mx = dx / d; my = dy / d; }
   } else if (b.key === 'fafnir') {
     if (d > 104) { mx = dx / d; my = dy / d; }
   } else {
     b.moveT += dt;
-    if (d < 220) { mx = -dx / d; my = -dy / d; sp *= 1.25; }
-    else if (d > 355) { mx = dx / d; my = dy / d; sp *= .85; }
-    const sw = Math.sin((b.moveT || 0) * 1.15);
-    mx += -dy / d * sw * .55; my += dx / d * sw * .3;
+    const keep = b.phase === 2 ? 165 : 215;
+    if (d < keep) { mx = -dx / d; my = -dy / d; sp *= 1.3; }
+    else if (d > 345) { mx = dx / d; my = dy / d; sp *= .9; }
+    const sw = Math.sin((b.moveT || 0) * (b.phase === 2 ? 1.55 : 1.25));
+    mx += -dy / d * sw * .7; my += dx / d * sw * .38;
     const l = Math.hypot(mx, my);
     if (l > .02) { mx /= l; my /= l; } else { mx = 0; my = 0; }
   }
@@ -2582,7 +2657,7 @@ function updateBoss(b, dt) {
 
   if (b.state === 'intro') {
     b.introT += dt;
-    if (b.introT >= 1.35) { b.state = 'idle'; b.cd = .35; }
+    if (b.introT >= 1.35) { b.state = 'idle'; b.cd = .25; b.blockT = 0; }
     setBossFace(b);
     return;
   }
@@ -2636,8 +2711,17 @@ function updateBoss(b, dt) {
   if (b.state === 'recover') {
     b.timer -= dt;
     if (b.timer <= 0) {
-      b.state = 'idle'; b.act = null; b.cd = (b.phase === 2 ? .28 : .52) * (b.pace || 1);
-      if (b.followUp) { b.forceAct = b.followUp; b.followUp = null; b.cd = .05; }
+      b.state = 'idle'; b.act = null; b.cd = (b.phase === 2 ? .18 : .38) * (b.pace || 1);
+      if (b.followUp) { b.forceAct = b.followUp; b.followUp = null; b.cd = .04; }
+      // Enraged bosses keep the pressure on: every other attack in phase 2
+      // is followed by a quick aimed ground burst under the nearest Viking.
+      if (b.phase === 2 && !b.forceAct) {
+        b.rageChain = (b.rageChain || 0) + 1;
+        if (b.rageChain % 2 === 0) {
+          const tg = nearestAlive(b.x, b.y);
+          if (tg) addGroundHit(tg.x + rand(-24, 24), tg.y + rand(-14, 14), 58, .5, bd(b, 13), b.aura || b.color || '#ff8a3d', { force: .9, fx: 'explosion' });
+        }
+      }
     }
     setBossFace(b);
     return;
@@ -2873,7 +2957,7 @@ function setLobbyStatus(msg, kind) {
 function syncNameInputs() {
   const lp = getLocalPlayer();
   const nm = save.name || '';
-  const ph = lp && lp.isLocal ? defaultPlayerName(lp.slot) : PALETTES[0].name;
+  const ph = lp && lp.isLocal ? defaultPlayerName(lp.slot, lp.classId) : defaultPlayerName(0, save.class);
   for (const el of [menuNameEl, pauseNameEl]) {
     if (!el) continue;
     if (document.activeElement !== el) el.value = nm;
@@ -2899,6 +2983,54 @@ function setSavedName(raw) {
   }
   syncNameInputs();
 }
+/* ---- class picker on the title screen ---- */
+function renderClassCards() {
+  if (!classCardsEl) return;
+  classCardsEl.innerHTML = CLASSES.map(c => {
+    const w = WEAPONS[c.weapon] || WEAPONS.unarmed;
+    return `<button class="class-card" type="button" role="radio" aria-checked="false" data-class="${c.id}" title="${escapeHtml(c.desc)}">` +
+      `<span class="class-portrait"><img src="assets/classes/${c.id}.png" alt="" draggable="false"></span>` +
+      `<span class="class-info">` +
+      `<span class="class-name">${escapeHtml(c.name)}</span>` +
+      `<span class="class-role">${escapeHtml(w.label)} · ${escapeHtml(c.role)}</span>` +
+      `<span class="class-desc">${escapeHtml(c.desc)}</span>` +
+      `</span></button>`;
+  }).join('');
+  syncClassPicker();
+}
+function syncClassPicker() {
+  if (!classCardsEl) return;
+  const on = save.class || 'bjorn';
+  for (const el of classCardsEl.querySelectorAll('.class-card')) {
+    const hit = el.getAttribute('data-class') === on;
+    el.classList.toggle('on', hit);
+    el.setAttribute('aria-checked', hit ? 'true' : 'false');
+  }
+}
+function setSavedClass(id) {
+  const cls = CLASS_BY_ID[id];
+  if (!cls) return;
+  save.class = cls.id;
+  writeSave();
+  syncClassPicker();
+  if (game.state === 'menu' || game.state === 'lobby') {
+    const pal = PALETTES[cls.palette] || PALETTES[0];
+    const lp = getLocalPlayer();
+    if (lp && lp.isLocal) {
+      lp.classId = cls.id; lp.title = cls.role; lp.weapon = WEAPONS[cls.weapon] || WEAPONS.unarmed;
+      lp.color = pal.accent; lp.palette = pal.art;
+      lp.name = save.name || cls.name;
+    }
+    if (game.state === 'lobby') {
+      game.lobbyRoster = rosterOf();
+      renderLobby(game.lobbyRoster, true);
+      if (net.mode === 'host') hostSendSnapshot();
+    }
+    hudCache.name = ''; hudCache.party = ''; hudCache.boons = '';
+    syncNameInputs();
+  }
+}
+
 function restoreMenuButtons() {
   startBtn.disabled = false; hostBtn.disabled = false; joinBtn.disabled = false; joinCodeEl.disabled = false;
 }
@@ -2918,6 +3050,7 @@ function showMenu() {
   touchUI.classList.add('hidden');
   game.state = 'menu';
   syncNameInputs();
+  syncClassPicker();
 }
 function refreshBestLabels() {
   menuBestEl.textContent = 'HIGHEST SAGA: ' + formatScore(game.best);
@@ -3067,12 +3200,14 @@ function syncHud() {
       hudCache.boss = bpct;
       bossFill.style.width = bpct + '%';
     }
-    const bossKey = `${boss.name}:${boss.phase}:${game.arena}:${boss.title}`;
+    const bossKey = `${boss.name}:${boss.phase}:${game.arena}:${boss.title}:${boss.state === 'intro' ? 'spawn' : 'live'}`;
     if (hudCache.bossName !== bossKey) {
       hudCache.bossName = bossKey;
       hudCache.bossPhase = boss.phase;
       bossNameEl.textContent = boss.name;
-      bossTitleEl.textContent = boss.phase === 2 ? ('ENRAGED · ' + boss.title) : ((ARENAS[game.arena] || ARENAS[0]).short + ' · ' + boss.title);
+      bossTitleEl.textContent = boss.state === 'intro'
+        ? 'SPAWNING · IMMUNE TO DAMAGE'
+        : (boss.phase === 2 ? ('ENRAGED · ' + boss.title) : ((ARENAS[game.arena] || ARENAS[0]).short + ' · ' + boss.title));
       bossNameEl.classList.toggle('rage', boss.phase === 2);
     }
     const trialKey = `${game.roundIndex}:${boss.maxHp}:${players.length}:${boss.name}:${game.cycle}:${game.arena}:${game.practice}`;
@@ -3236,7 +3371,7 @@ function hostOpen() {
   net.mode = 'host'; net.code = makeRoomCode(); net.myId = 0; net.hostId = hostPeerId(net.code);
   net.status = 'opening'; net.hostTries = 0; net.welcome = true; net.conns = new Map(); nextNetId = 1;
   resetInput();
-  players = [createPlayer(0, 0, true)];
+  players = [createPlayer(0, 0, true, save.class)];
   game.state = 'lobby'; game.lobbyRoster = rosterOf(); game.score = 0; game.kills = 0; game.combo = 0; game.maxCombo = 0; game.runTime = 0; game.roundIndex = 0;
   game.cycle = save.cycle; game.practice = null; game.arena = 0; game.banner = null; game.bannerQueue = [];
   setMenuStatus('', '');
@@ -3324,7 +3459,7 @@ function handleHostConnection(conn) {
 }
 
 function resendWelcome(conn, p) {
-  try { conn.send({ t: 'welcome', id: p.netId, slot: p.slot, code: net.code, name: p.name }); } catch (err) { /* ignore */ }
+  try { conn.send({ t: 'welcome', id: p.netId, slot: p.slot, code: net.code, name: p.name, cl: p.classId || 'bjorn' }); } catch (err) { /* ignore */ }
 }
 
 function onHostData(conn, data) {
@@ -3345,7 +3480,7 @@ function onHostData(conn, data) {
       return;
     }
     const slot = nextFreeSlot();
-    const p = createPlayer(nextNetId++, slot, false);
+    const p = createPlayer(nextNetId++, slot, false, CLASS_BY_ID[data.cl] ? data.cl : undefined);
     const joinName = cleanPlayerName(data.name);
     if (joinName) p.name = joinName;
     players.push(p);
@@ -3453,7 +3588,7 @@ function buildSnapshot() {
     shake: r1(game.shake), rf: r2(game.redFlash),
     cy: game.cycle, ar: game.arena, pr: game.practice == null ? -1 : game.practice,
     ps: players.map(p => ({
-      i: p.netId, sl: p.slot, nm: p.name, wp: p.weapon ? p.weapon.id : null, x: r1(p.x), y: r1(p.y), kx: r1(p.knockX), ky: r1(p.knockY),
+      i: p.netId, sl: p.slot, nm: p.name, cl: p.classId || 'bjorn', wp: p.weapon ? p.weapon.id : null, x: r1(p.x), y: r1(p.y), kx: r1(p.knockX), ky: r1(p.knockY),
       hp: r1(p.hp), mhp: p.maxHp, aa: r2(p.aimAngle), ax: r2(p.aimX), ay: r2(p.aimY), fx: p.faceX,
       wt: r2(p.walkT), mv: p.moving ? 1 : 0,
       atk: p.attack ? { ty: p.attack.type, t: r2(p.attack.t), dur: r2(p.attack.dur), hitAt: r2(p.attack.hitAt), angle: r2(p.attack.angle), h: p.attack.hitDone ? 1 : 0 } : null,
@@ -3542,7 +3677,7 @@ function connectGuestToHost() {
   net.joinAttempts++;
   conn.on('open', () => {
     if (net.conn !== conn || net.mode !== 'guest') return;
-    try { conn.send({ t: 'join', name: save.name || '' }); } catch (err) { /* ignore */ }
+    try { conn.send({ t: 'join', name: save.name || '', cl: save.class || 'bjorn' }); } catch (err) { /* ignore */ }
     setMenuStatus(`Reaching room ${net.code}...`, '');
   });
   conn.on('data', (data) => {
@@ -3588,7 +3723,9 @@ function handleGuestData(data, conn) {
     restoreMenuButtons();
     game.state = 'lobby';
     const slot = typeof data.slot === 'number' ? data.slot : 0;
-    const wel = [{ id: net.myId, slot, name: data.name || PALETTES[slot % PALETTES.length].name, color: PALETTES[slot % PALETTES.length].accent }];
+    const wcls = classFor(data.cl || save.class);
+    const wpal = PALETTES[wcls.palette] || PALETTES[0];
+    const wel = [{ id: net.myId, slot, name: data.name || wcls.name, color: wpal.accent }];
     game.lobbyRoster = wel;
     showLobby(wel, false);
     setLobbyStatus('Joining the warband...', 'ok');
@@ -3624,11 +3761,12 @@ function applySnapshot(s) {
   const nextPlayers = [];
   for (const o of s.ps) {
     const old = prevPlayers.find(x => x.netId === o.i);
-    const pal = PALETTES[o.sl % PALETTES.length];
-    const p = old || createPlayer(o.i, o.sl, false);
-    p.slot = o.sl; p.name = o.nm || pal.name; p.title = pal.title; p.color = pal.accent; p.palette = pal.art;
-    p.weapon = WEAPONS[o.wp] || weaponForSlot(o.sl);
-    p.upgrades = Array.isArray(o.up) ? o.up.slice() : []; p.stats = statsFor(p.upgrades);
+    const cls = classFor(o.cl || (old && old.classId));
+    const pal = PALETTES[cls.palette] || PALETTES[0];
+    const p = old || createPlayer(o.i, o.sl, false, cls.id);
+    p.classId = cls.id; p.slot = o.sl; p.name = o.nm || cls.name; p.title = cls.role; p.color = pal.accent; p.palette = pal.art;
+    p.weapon = WEAPONS[cls.weapon] || WEAPONS.unarmed;
+    p.upgrades = Array.isArray(o.up) ? o.up.slice() : []; p.stats = statsFor(p.upgrades, p.classId);
     p.isLocal = (o.i === myId); p.netIsRemote = false;
     p.x = o.x; p.y = o.y; p.knockX = o.kx; p.knockY = o.ky; p.hp = o.hp; p.maxHp = o.mhp;
     p.aimAngle = o.aa; p.aimX = o.ax; p.aimY = o.ay; p.faceX = o.fx; p.walkT = o.wt; p.moving = !!o.mv;
@@ -3820,6 +3958,18 @@ function netTick() {
 }
 
 /* ---- pause / restart / leaving ---- */
+function showQuitConfirm(on) {
+  if (!quitConfirmEl) return;
+  quitConfirmEl.classList.toggle('hidden', !on);
+  if (quitBtn) quitBtn.classList.toggle('hidden', !!on);
+  if (on) { try { quitNoBtn.focus(); } catch (err) { /* ignore */ } }
+}
+function confirmQuitRun() {
+  if (game.state !== 'paused') return;
+  showQuitConfirm(false);
+  goToMenu('', '');
+}
+
 function togglePause() {
   if (isGuest()) return;
   if (game.state === 'playing') {
@@ -3828,12 +3978,14 @@ function togglePause() {
     const card = pauseEl.querySelector('.pause-card');
     if (card) card.classList.remove('guest');
     pauseEl.classList.remove('hidden');
+    showQuitConfirm(false);
     syncNameInputs();
     setTouchVisible(false);
     if (net.mode === 'host') hostSendSnapshot();
   } else if (game.state === 'paused') {
     game.state = 'playing';
     pauseEl.classList.add('hidden');
+    showQuitConfirm(false);
     resetInput();
     setTouchVisible(true);
     if (net.mode === 'host') hostSendSnapshot();
@@ -3924,10 +4076,18 @@ function onKeyDown(e) {
     else if (e.code === 'Enter' && (e.target === menuNameEl || e.target === pauseNameEl)) { e.preventDefault(); e.target.blur(); }
     return;
   }
+  // Escape always cancels the quit confirmation, even when a button has focus.
+  if (game.state === 'paused' && quitConfirmEl && !quitConfirmEl.classList.contains('hidden')) {
+    if (e.code === 'Escape') { e.preventDefault(); showQuitConfirm(false); return; }
+  }
   if (tag === 'button') return;
 
   if (game.state !== 'playing') {
     if (e.repeat) return;
+    // Quit confirmation is open: Escape, P or Enter cancels it and keeps the run.
+    if (game.state === 'paused' && quitConfirmEl && !quitConfirmEl.classList.contains('hidden')) {
+      if (['Escape', 'KeyP', 'Enter', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); showQuitConfirm(false); return; }
+    }
     if (game.state === 'upgrade') {
       const idx = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1, Digit3: 2, Numpad3: 2 }[e.code];
       if (idx != null) { e.preventDefault(); pickUpgrade(idx); }
@@ -3999,6 +4159,14 @@ function bindEvents() {
   bindNameInput(pauseNameEl);
   pauseBtn.addEventListener('click', () => { if (game.state === 'playing' || game.state === 'paused') togglePause(); });
   resumeBtn.addEventListener('click', togglePause);
+  if (quitBtn) quitBtn.addEventListener('click', () => { if (game.state === 'paused' && !isGuest()) showQuitConfirm(true); });
+  if (quitYesBtn) quitYesBtn.addEventListener('click', confirmQuitRun);
+  if (quitNoBtn) quitNoBtn.addEventListener('click', () => showQuitConfirm(false));
+  if (classCardsEl) classCardsEl.addEventListener('click', (e) => {
+    const card = e.target && e.target.closest ? e.target.closest('.class-card') : null;
+    if (!card || game.state === 'playing' || game.state === 'paused' || game.state === 'upgrade') return;
+    setSavedClass(card.getAttribute('data-class'));
+  });
   againBtn.addEventListener('click', () => { if (game.state === 'ended' && !isGuest()) onAgain(); });
   leaveEndBtn.addEventListener('click', () => goToMenu('', ''));
   upgradeOptions.addEventListener('click', (e) => {
@@ -4108,6 +4276,7 @@ function boot() {
   sizeCanvas();
   if (Art.build) Art.build();
   bindEvents();
+  renderClassCards();
   syncNameInputs();
   refreshBestLabels();
   render();

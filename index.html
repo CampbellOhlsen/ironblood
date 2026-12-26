@@ -43,7 +43,7 @@
         <div class="score-num" id="scoreNum">0</div>
         <div class="best-row">BEST <span id="bestNum">0</span></div>
         <div class="hud-cycle" id="hudCycle">CYCLE 1</div>
-        <button class="hud-pause" id="pauseBtn" aria-label="Pause game" title="Pause (P)">II</button>
+        <button class="hud-pause" id="pauseBtn" aria-label="Pause game" title="Pause (P or Esc)">II</button>
         <div class="combo" id="combo"><b id="comboCount">0</b> HITS <span id="comboMult">x1</span></div>
       </div>
     </div>
@@ -68,6 +68,11 @@
         <div class="name-row menu-name-row">
           <label class="name-label" for="menuName">VIKING NAME</label>
           <input id="menuName" class="name-input" type="text" maxlength="14" placeholder="BJORN" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Your Viking name">
+        </div>
+
+        <div class="class-pick" id="classPick" aria-label="Choose your class">
+          <div class="class-pick-label">CHOOSE YOUR VIKING</div>
+          <div class="class-cards" id="classCards" role="radiogroup" aria-label="Class"></div>
         </div>
 
         <div class="menu-actions">
@@ -184,8 +189,19 @@
           <label class="name-label" for="pauseName">VIKING NAME</label>
           <input id="pauseName" class="name-input" type="text" maxlength="14" placeholder="BJORN" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Your Viking name">
         </div>
-        <button class="btn btn-primary" id="resumeBtn" type="button">RETURN TO BATTLE</button>
-        <div class="press-hint">PRESS P OR ENTER TO RESUME</div>
+        <div class="pause-actions">
+          <button class="btn btn-primary" id="resumeBtn" type="button">RETURN TO BATTLE</button>
+          <button class="btn btn-secondary" id="quitBtn" type="button">QUIT RUN</button>
+        </div>
+        <div class="quit-confirm hidden" id="quitConfirm" role="alertdialog" aria-label="Quit run confirmation">
+          <div class="quit-title">ABANDON THE SAGA?</div>
+          <div class="quit-text">You will return to the main menu and this run ends. Your boons, cycle and name stay saved.</div>
+          <div class="quit-actions">
+            <button class="btn btn-primary btn-compact" id="quitYesBtn" type="button">YES, QUIT TO MENU</button>
+            <button class="btn btn-secondary btn-compact" id="quitNoBtn" type="button">KEEP FIGHTING</button>
+          </div>
+        </div>
+        <div class="press-hint">PRESS P OR ENTER TO RESUME · ESC OPENS THE PAUSE MENU</div>
       </div>
     </section>
 
