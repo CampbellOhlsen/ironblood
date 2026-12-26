@@ -1,0 +1,41 @@
+name: Deploy updated IRONBLOOD build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/deploy.yml
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download build tarball
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          page="https://tmpfiles.org/weAZN831zUiW/ironblood-site.tar.gz"
+          signed=$(curl -fsSL -A "Mozilla/5.0" "$page" | grep -o 'https://tmpfiles.org/dl/[^"]*' | head -1)
+          test -n "$signed"
+          curl -fsSL -A "Mozilla/5.0" "$signed" -o site.tar.gz
+          echo "a68520c5f191e768ffd659d3bdfdaeba58f357cbd8b57a70b5864581c2b3a0b6  site.tar.gz" | sha256sum -c -
+          rm -rf site && mkdir -p site && tar -xzf site.tar.gz -C site
+      - name: Replace repository files with the build
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
+          cp -a "$RUNNER_TEMP/site/." .
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git rm -f .github/workflows/deploy.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy updated IRONBLOOD build: bare-fisted Bjorn, progress reset on quit and death, boss attack cap"
+          git push
